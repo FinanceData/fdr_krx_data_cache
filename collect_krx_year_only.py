@@ -1,14 +1,9 @@
 
 from collectors import collect_krx_index
 from storage import save_csv_by_year
-from krx_auth import login
 import time
 
 def run():
-    if not login():
-        print("Login failed")
-        return
-    
     symbol = "KRX-INDEX:1001"
     start_date = "1995-05-01"
     sub = "year_krx_index_1001"

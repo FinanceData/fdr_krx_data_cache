@@ -16,6 +16,11 @@ on:
         description: "종료일 (YYYY-MM-DD, 미입력 시 당일)"
         required: false
         default: ""
+      force:
+        description: "과거 시세 파일 덮어쓰기 (시작일 필요)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write                 # 자동 커밋/푸시를 위한 권한
@@ -50,9 +55,6 @@ jobs:
 
       # ── 데이터 수집 ──
       - name: Run data collection
-        env:
-          KRX_ID: ${{ secrets.KRX_ID }}
-          KRX_PW: ${{ secrets.KRX_PW }}
         run: |
           ARGS=""
           if [ -n "${{ inputs.start_date }}" ]; then
@@ -60,6 +62,9 @@ jobs:
           fi
           if [ -n "${{ inputs.end_date }}" ]; then
             ARGS="$ARGS --end ${{ inputs.end_date }}"
+          fi
+          if [ "${{ inputs.force }}" = "true" ]; then
+            ARGS="$ARGS --force"
           fi
           echo "Running: uv run python main.py $ARGS"
           uv run python main.py $ARGS
@@ -77,6 +82,6 @@ jobs:
             DATE=$(date +"%Y-%m-%d %H:%M")
             git commit -m "data: auto-update ${DATE}"
             # 최신 remote 변경사항을 rebase로 통합 후 push
-            git pull --rebase origin master
+            git pull --rebase origin "$GITHUB_REF_NAME"
             git push
           fi

@@ -1,6 +1,6 @@
 """
 KRX-DESC 독립 수집 스크립트
-krx_auth 세션을 사용하여 data.krx.co.kr API 기반으로 수집
+krx_session 세션을 사용하여 data.krx.co.kr API 기반으로 수집
 data/listing/desc/yyyy-mm-dd.csv 로 저장
 """
 import io

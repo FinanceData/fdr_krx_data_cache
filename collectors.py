@@ -15,7 +15,7 @@ import pandas as pd
 import requests
 
 from config import DATA_ROOT, REQUEST_DELAY
-from krx_auth import session
+from krx_session import session
 
 logger = logging.getLogger(__name__)
 
@@ -363,10 +363,6 @@ def collect_listing_desc(market: str = "KRX", target_date: date | str | None = N
 
 # ════════════════════════════════════════════════════════════════
 #  2. DataReader 계열 - 지수 (index/)
-#
-#  ※ FinanceDataReader는 내부적으로 bare requests.post()를 사용하므로
-#    우리의 로그인 세션 쿠키가 전달되지 않아 "LOGOUT" 에러가 발생합니다.
-#    따라서 동일 KRX API를 인증된 session 객체로 직접 호출합니다.
 # ════════════════════════════════════════════════════════════════
 
 # ── 지수 시세: KS11, KQ11, KS200 등 (KRX 일반 지수) ──
@@ -451,6 +447,14 @@ def collect_index(symbol: str, start: str, end: str | None = None) -> pd.DataFra
     df["Date"] = pd.to_datetime(df["Date"])
     df = df.set_index("Date").sort_index()
     return df
+
+
+def get_previous_trade_date(today: date) -> date | None:
+    """today 직전의 거래일 (KOSPI 지수 시세가 있는 마지막 날짜)"""
+    start = today - timedelta(days=20)  # 명절 등 긴 연휴를 포함할 수 있는 기간
+    end = today - timedelta(days=1)
+    df = collect_index("KS11", start.isoformat(), end.isoformat())
+    return None if df.empty else df.index.max().date()
 
 
 # ── KRX-INDEX:XXXX 형식 지수 시세 ──
