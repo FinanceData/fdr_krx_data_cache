@@ -82,6 +82,6 @@ jobs:
             DATE=$(date +"%Y-%m-%d %H:%M")
             git commit -m "data: auto-update ${DATE}"
             # 최신 remote 변경사항을 rebase로 통합 후 push
-            git pull --rebase origin master
+            git pull --rebase origin "$GITHUB_REF_NAME"
             git push
           fi
