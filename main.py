@@ -9,6 +9,9 @@ GitHub Actions 또는 로컬에서 실행하여 KRX 데이터를 수집하고 CS
     python main.py --only snap        # snap만 수집
     python main.py --only index       # index만 수집
     python main.py --only kq-yearly   # KQ11 연도별 수집 (히스토리)
+    python main.py --start 2026-12-16 --end 2026-12-18 --force  # 과거 파일 덮어쓰기
+
+날짜를 지정하지 않으면 오늘 데이터와 함께 직전 거래일의 시세를 확정값으로 다시 수집합니다.
 """
 import argparse
 import logging
@@ -20,6 +23,7 @@ import pandas as pd
 
 from config import (
     DATA_ROOT,
+    FORCE_LISTING_MARKETS,
     INDEX_SYMBOLS,
     KRX_INDEX_SYMBOLS,
     LISTING_MARKETS,
@@ -35,6 +39,7 @@ from collectors import (
     collect_listing_desc,
     collect_listing_marcap,
     collect_snap,
+    get_previous_trade_date,
 )
 from krx_auth import login
 from storage import get_csv_path, normalize_sub_name, save_csv, save_csv_by_day, save_csv_by_year
@@ -106,7 +111,7 @@ def collect_historical_yearly_indices() -> bool:
     return success
 
 
-def collect_all_listings(start_str: str, end_str: str | None = None) -> bool:
+def collect_all_listings(start_str: str, end_str: str | None = None, force: bool = False) -> bool:
     """StockListing 계열 수집 (기간별 수집)"""
     start_dt = date.fromisoformat(start_str)
     end_dt = date.fromisoformat(end_str) if end_str else start_dt
@@ -122,9 +127,10 @@ def collect_all_listings(start_str: str, end_str: str | None = None) -> bool:
         for market in LISTING_MARKETS:
             sub = normalize_sub_name(market)
             target_path = get_csv_path("listing", sub, current_dt)
+            overwrite = force and market in FORCE_LISTING_MARKETS
 
             # 이미 과거 데이터 파일이 존재하면 API 호출 및 딜레이 자체를 건너뜀 (대폭 최적화)
-            if current_dt != today_dt and target_path.exists():
+            if current_dt != today_dt and target_path.exists() and not overwrite:
                 logger.info("listing/%s: 과거 데이터 존재 → 수집 건너뜀 (%s)", market, target_path.name)
                 continue
 
@@ -139,7 +145,7 @@ def collect_all_listings(start_str: str, end_str: str | None = None) -> bool:
                     df = collect_listing_desc("KRX", target_date=current_dt)
                 else:
                     df = collect_listing_marcap(market, target_date=current_dt)
-                save_csv(df, "listing", sub, current_dt)
+                save_csv(df, "listing", sub, current_dt, force=overwrite)
                 time.sleep(REQUEST_DELAY)
             except Exception as e:
                 logger.error("listing/%s 수집 실패 (기준일 %s): %s", market, current_dt.isoformat(), e, exc_info=True)
@@ -148,7 +154,7 @@ def collect_all_listings(start_str: str, end_str: str | None = None) -> bool:
     return success
 
 
-def collect_all_indices(start_str: str, end_str: str | None = None) -> bool:
+def collect_all_indices(start_str: str, end_str: str | None = None, force: bool = False) -> bool:
     """DataReader 지수 계열 수집 (기간별 분할 저장)"""
     is_single_day = (end_str is None) or (start_str == end_str)
     success = True
@@ -158,9 +164,9 @@ def collect_all_indices(start_str: str, end_str: str | None = None) -> bool:
             sub = normalize_sub_name(symbol)
             df = collect_index(symbol, start_str, end_str)
             if df.empty and is_single_day:
-                save_csv(df, "index", sub, date.fromisoformat(start_str))
+                save_csv(df, "index", sub, date.fromisoformat(start_str), force=force)
             else:
-                save_csv_by_day(df, "index", sub)
+                save_csv_by_day(df, "index", sub, force=force)
             time.sleep(REQUEST_DELAY)
         except Exception as e:
             logger.error("index/%s 수집 실패: %s", symbol, e, exc_info=True)
@@ -171,9 +177,9 @@ def collect_all_indices(start_str: str, end_str: str | None = None) -> bool:
             sub = normalize_sub_name(symbol)
             df = collect_krx_index(symbol, start_str, end_str)
             if df.empty and is_single_day:
-                save_csv(df, "index", sub, date.fromisoformat(start_str))
+                save_csv(df, "index", sub, date.fromisoformat(start_str), force=force)
             else:
-                save_csv_by_day(df, "index", sub)
+                save_csv_by_day(df, "index", sub, force=force)
             time.sleep(REQUEST_DELAY)
         except Exception as e:
             logger.error("index/%s 수집 실패: %s", symbol, e, exc_info=True)
@@ -181,7 +187,7 @@ def collect_all_indices(start_str: str, end_str: str | None = None) -> bool:
     return success
 
 
-def collect_all_snaps(start_str: str, end_str: str | None = None) -> bool:
+def collect_all_snaps(start_str: str, end_str: str | None = None, force: bool = False) -> bool:
     """SnapDataReader 계열 수집 (기간별 분할 저장)"""
     start_dt = date.fromisoformat(start_str)
     end_dt = date.fromisoformat(end_str) if end_str else start_dt
@@ -207,17 +213,58 @@ def collect_all_snaps(start_str: str, end_str: str | None = None) -> bool:
         for ticker in SNAP_TICKERS:
             sub = normalize_sub_name(ticker)
             target_path = get_csv_path("snap", sub, current_dt)
-            if current_dt != today_dt and target_path.exists():
+            if current_dt != today_dt and target_path.exists() and not force:
                 continue
             try:
                 df = collect_snap(ticker, dt=current_dt)
-                save_csv(df, "snap", sub, current_dt)
+                save_csv(df, "snap", sub, current_dt, force=force)
                 time.sleep(REQUEST_DELAY)
             except Exception as e:
                 logger.error("snap/%s 수집 실패 (기준일 %s): %s", ticker, current_dt.isoformat(), e, exc_info=True)
                 success = False
         current_dt += timedelta(days=1)
 
+    return success
+
+
+def refresh_previous_trade_date(only: str | None = None) -> bool:
+    """
+    직전 거래일의 시세를 확정값으로 다시 수집
+
+    당일 마지막 수집이 장중이거나 시간외 거래 중이었다면 잠정값이 남아 있으므로,
+    다음 실행에서 한 번 더 받아 덮어씁니다.
+    """
+    today = date.today()
+    try:
+        prev = get_previous_trade_date(today)
+    except Exception as e:
+        logger.error("직전 거래일 조회 실패: %s", e, exc_info=True)
+        return False
+    if prev is None:
+        logger.error("직전 거래일을 찾을 수 없음")
+        return False
+    time.sleep(REQUEST_DELAY)
+
+    logger.info("── 직전 거래일(%s) 재수집 시작 ──", prev.isoformat())
+    day = prev.isoformat()
+    success = True
+    if only in (None, "listing"):
+        success = collect_all_listings(day, day, force=True) and success
+    if only in (None, "index"):
+        success = collect_all_indices(day, day, force=True) and success
+    if only in (None, "snap"):
+        success = collect_all_snaps(day, day, force=True) and success
+
+    # 해가 바뀐 직후에는 지난해 연도별 파일도 마지막 거래일까지 확정
+    if only is None and prev.year < today.year:
+        for symbol in YEARLY_INDEX_SYMBOLS:
+            try:
+                df = collect_index(symbol, f"{prev.year}-01-01", f"{prev.year}-12-31")
+                save_csv_by_year(df, "index", f"year_{normalize_sub_name(symbol)}", force=True)
+                time.sleep(REQUEST_DELAY)
+            except Exception as e:
+                logger.error("yearly_index/%s 재수집 실패: %s", symbol, e, exc_info=True)
+                success = False
     return success
 
 
@@ -230,8 +277,17 @@ def main():
     )
     parser.add_argument("--start", help="시작일 (YYYY-MM-DD), 기본값: 오늘")
     parser.add_argument("--end", help="종료일 (YYYY-MM-DD), 기본값: 오늘")
-    
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="과거 시세 파일이 있어도 다시 수집해 덮어쓰기 (--start 필요)",
+    )
+
     args = parser.parse_args()
+    if args.force and not args.start:
+        parser.error("--force 는 --start 와 함께 사용해야 합니다")
+    if args.force and args.only == "kq-yearly":
+        parser.error("--force 는 --only kq-yearly 와 함께 사용할 수 없습니다")
 
     today = date.today()
     start_str = args.start or today.isoformat()
@@ -249,22 +305,28 @@ def main():
 
     all_success = True
 
+    # ── 직전 거래일 재수집 (날짜를 지정하지 않은 정기 실행에서만) ──
+    # 실패해도 오늘 데이터는 커밋되도록 종료 코드에는 반영하지 않음 (다음 실행에서 재시도)
+    if not args.start and not args.end and args.only != "kq-yearly":
+        if not refresh_previous_trade_date(args.only):
+            logger.error("직전 거래일 재수집 중 일부 항목 실패 → 오늘 데이터 수집은 계속")
+
     # ── 수집 실행 ──
     if args.only == "listing":
-        all_success = collect_all_listings(start_str, end_str) and all_success
+        all_success = collect_all_listings(start_str, end_str, args.force) and all_success
     elif args.only == "index":
-        all_success = collect_all_indices(start_str, end_str) and all_success
+        all_success = collect_all_indices(start_str, end_str, args.force) and all_success
     elif args.only == "snap":
-        all_success = collect_all_snaps(start_str, end_str) and all_success
+        all_success = collect_all_snaps(start_str, end_str, args.force) and all_success
     elif args.only == "kq-yearly":
         all_success = collect_historical_yearly_indices() and all_success
     elif not args.only:
         logger.info("── listing 계열 수집 시작 ──")
-        all_success = collect_all_listings(start_str, end_str) and all_success
+        all_success = collect_all_listings(start_str, end_str, args.force) and all_success
         logger.info("── index 계열 수집 시작 ──")
-        all_success = collect_all_indices(start_str, end_str) and all_success
+        all_success = collect_all_indices(start_str, end_str, args.force) and all_success
         logger.info("── snap 계열 수집 시작 ──")
-        all_success = collect_all_snaps(start_str, end_str) and all_success
+        all_success = collect_all_snaps(start_str, end_str, args.force) and all_success
         logger.info("── year 계열(연도별 누적) 수집 시작 ──")
         all_success = collect_historical_yearly_indices() and all_success
 

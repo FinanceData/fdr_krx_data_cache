@@ -44,6 +44,9 @@ uv run python main.py --only kq-yearly   # 지수 연도별 누적 데이터 (�
 # 시작일~종료일 데이터를 수집하여 각 일자별 파일로 자동 분할 저장합니다.
 uv run python main.py --only listing --start 2026-09-08 --end 2026-09-10
 uv run python main.py --only index --start 2024-01-01 --end 2024-01-31
+
+# 이미 저장된 과거 시세를 다시 수집해 덮어쓰기
+uv run python main.py --start 2026-12-16 --end 2026-12-18 --force
 ```
 
 ### GitHub Actions 자동 실행
@@ -72,6 +75,8 @@ uv run python main.py --only index --start 2024-01-01 --end 2024-01-31
 | **snap** | `index_stock_1001`| 지수 구성 종목 스냅샷 | `data/snap/index_stock_1001/` |
 
 - **효율적 수집**: 이미 수집된 과거 일자/연도 데이터는 자동으로 건너뛰어 API 호출을 최소화합니다.
+- **직전 거래일 재수집**: 날짜를 지정하지 않은 실행은 직전 거래일의 시세를 다시 받아 장중·시간외 잠정값을 확정값으로 바꿉니다.
+- **강제 재수집(`--force`)**: `listing/krx`, `listing/kosdaq`, 일별 지수, `snap/index_stock_1001`에만 적용됩니다. `desc`, `delisting`, `index_list`는 현재 시점의 목록이 섞이므로 기존 파일을 유지합니다. 휴장일처럼 시세가 없는 응답으로는 덮어쓰지 않습니다.
 - **데이터 정제**: KRX STAT API와 KIND 데이터를 병합하여 `FinanceDataReader` 보다 상세한 기업 정보를 제공합니다.
 
 ## 개발

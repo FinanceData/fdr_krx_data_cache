@@ -30,6 +30,10 @@ KRX_HEADERS = {
 # StockListing 수집 대상
 LISTING_MARKETS = ["KRX", "KOSDAQ", "KRX-DELISTING", "KRX-DESC"]
 
+# --force 로 과거 파일을 덮어쓸 수 있는 listing 대상
+# (KRX-DELISTING, KRX-DESC 는 현재 시점의 목록이 섞이므로 과거 파일을 덮어쓰지 않음)
+FORCE_LISTING_MARKETS = ["KRX", "KOSDAQ"]
+
 # DataReader 지수 수집 대상
 INDEX_SYMBOLS = ["KS11", "KQ11", "KS200"]
 

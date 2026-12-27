@@ -32,18 +32,36 @@ def get_csv_path(category: str, sub: str, dt: date | None = None) -> Path:
     return directory / f"{dt.isoformat()}.csv"
 
 
-def save_csv(df: pd.DataFrame, category: str, sub: str, dt: date | None = None) -> Path | None:
+def has_market_data(df: pd.DataFrame) -> bool:
+    """
+    실제 시세가 담긴 데이터인지 확인합니다.
+
+    휴장일이나 개장 전의 전종목 시세 응답은 행은 있지만 시가총액이 모두 비어 있습니다.
+    """
+    if df.empty:
+        return False
+    return "Marcap" not in df.columns or bool(df["Marcap"].notna().any())
+
+
+def save_csv(
+    df: pd.DataFrame, category: str, sub: str, dt: date | None = None, force: bool = False
+) -> Path | None:
     """
     DataFrame을 단일 CSV 파일로 저장. 
     오늘 날짜가 아니면서 파일이 이미 존재하면 건너뜁니다. 오늘 날짜면 덮어씁니다.
+    force=True면 과거 파일도 덮어쓰되, 새 데이터에 시세가 없으면 기존 파일을 유지합니다.
     """
     target_dt = dt or date.today()
     path = get_csv_path(category, sub, target_dt)
     
     # 오늘이 아니면서 이미 존재하면 건너뜀
     if target_dt != date.today() and path.exists():
-        logger.info("과거 데이터 존재 → 건너뜀: %s", path)
-        return path
+        if not force:
+            logger.info("과거 데이터 존재 → 건너뜀: %s", path)
+            return path
+        if not has_market_data(df):
+            logger.warning("재수집 결과에 시세 없음 → 기존 파일 유지: %s", path)
+            return path
 
     is_overwrite = path.exists()
     df.to_csv(path, index=True, encoding="utf-8-sig")
@@ -56,7 +74,7 @@ def save_csv(df: pd.DataFrame, category: str, sub: str, dt: date | None = None) 
     return path
 
 
-def save_csv_by_day(df: pd.DataFrame, category: str, sub: str) -> list[Path]:
+def save_csv_by_day(df: pd.DataFrame, category: str, sub: str, force: bool = False) -> list[Path]:
     """
     DataFrame의 인덱스(날짜)별로 분할하여 각각 CSV로 저장합니다.
     인덱스는 반드시 DatetimeIndex여야 합니다.
@@ -80,14 +98,14 @@ def save_csv_by_day(df: pd.DataFrame, category: str, sub: str) -> list[Path]:
     saved_paths = []
     # 날짜별로 그룹화하여 저장
     for dt, group in df.groupby(df.index.date):
-        path = save_csv(group, category, sub, dt)
+        path = save_csv(group, category, sub, dt, force=force)
         if path:
             saved_paths.append(path)
     
     return saved_paths
 
 
-def save_csv_by_year(df: pd.DataFrame, category: str, sub: str) -> list[Path]:
+def save_csv_by_year(df: pd.DataFrame, category: str, sub: str, force: bool = False) -> list[Path]:
     """
     DataFrame의 인덱스(날짜)별로 분할하여 연도별 CSV로 저장합니다.
     파일명은 YYYY.csv 형식이 됩니다.
@@ -116,7 +134,7 @@ def save_csv_by_year(df: pd.DataFrame, category: str, sub: str) -> list[Path]:
         path = directory / f"{year}.csv"
         
         # 오늘 연도가 아니면서 이미 존재하면 건너뜀
-        if year != current_year and path.exists():
+        if year != current_year and path.exists() and not force:
             logger.info("과거 연도 데이터 존재 → 건너뜀: %s", path)
             saved_paths.append(path)
             continue
