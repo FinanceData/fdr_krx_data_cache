@@ -4,14 +4,13 @@ import io
 import ssl
 import pandas as pd
 import requests
-from krx_auth import session, login
+from krx_session import session
 
 logging.basicConfig(level=logging.INFO, stream=sys.stdout)
 logger = logging.getLogger(__name__)
 
 def debug_collect():
     try:
-        login()
         logger.info("1. Fetching KIND list...")
         ssl._create_default_https_context = ssl._create_unverified_context
         url_kind = 'http://kind.krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13'

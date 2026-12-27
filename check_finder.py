@@ -1,8 +1,7 @@
 import requests
-from krx_auth import session, login
+from krx_session import session
 import pandas as pd
 
-login()
 url = 'http://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd'
 data = {'bld': 'dbms/comm/finder/finder_stkisu'}
 print(f"Fetching Finder: {url}")

@@ -10,10 +10,6 @@ dotenv.load_dotenv()
 PROJECT_ROOT = Path(__file__).parent
 DATA_ROOT = PROJECT_ROOT / "data"
 
-# ── KRX 계정 (환경변수 우선, 없으면 기본값) ──
-KRX_ID = os.environ.get("KRX_ID", "id")
-KRX_PW = os.environ.get("KRX_PW", "pw")
-
 # ── 요청 딜레이 (IP 차단 및 Rate Limiting 방지, 초 단위) ──
 REQUEST_DELAY = float(os.environ.get("REQUEST_DELAY", "2.5"))
 

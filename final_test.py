@@ -1,7 +1,6 @@
 import logging
 import sys
 import pandas as pd
-from krx_auth import login
 from collectors import collect_listing_desc
 from storage import save_csv
 from datetime import date
@@ -11,10 +10,6 @@ logger = logging.getLogger(__name__)
 
 def main():
     try:
-        if not login():
-            print("Login failed")
-            return
-        
         print("Starting collect_listing_desc('KRX')...")
         df = collect_listing_desc("KRX")
         if df is not None and not df.empty:

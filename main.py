@@ -41,7 +41,6 @@ from collectors import (
     collect_snap,
     get_previous_trade_date,
 )
-from krx_auth import login
 from storage import get_csv_path, normalize_sub_name, save_csv, save_csv_by_day, save_csv_by_year
 
 # ── 로깅 설정 ──
@@ -297,11 +296,6 @@ def main():
     logger.info("=" * 60)
     logger.info("KRX 데이터 수집 시작: %s ~ %s", start_str, end_str)
     logger.info("=" * 60)
-
-    # ── KRX 로그인 ──
-    if not login():
-        logger.critical("KRX 로그인 실패 → 수집 중단")
-        sys.exit(1)
 
     all_success = True
 

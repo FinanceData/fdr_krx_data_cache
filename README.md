@@ -21,7 +21,7 @@ fdr_krx_data_cache/
 │   └── snap/              # 스냅샷 데이터 (지수구성종목 등)
 ├── collectors.py          # 데이터 수집 함수 (STAT/KIND API 활용)
 ├── config.py              # 설정 및 상수
-├── krx_auth.py            # KRX 로그인/인증
+├── krx_session.py         # KRX 요청 공용 세션
 ├── main.py                # 메인 실행 스크립트
 └── storage.py             # CSV 저장 유틸리티 (일별/연도별 분할 저장)
 ```
@@ -52,14 +52,6 @@ uv run python main.py --start 2026-12-16 --end 2026-12-18 --force
 ### GitHub Actions 자동 실행
 - **스케줄**: 평일(월 ~ 금) KST 09:00 ~ 17:55, 10분 간격 자동 실행
 - **수동 실행**: Actions 탭 → `KRX Data Collection` → `Run workflow`
-
-## ⚙️ GitHub Secrets 설정
-리포지토리 Settings → Secrets and variables → Actions에 다음을 등록:
-
-| Secret  | 설명            |
-|---------|----------------|
-| `KRX_ID`| KRX 로그인 ID   |
-| `KRX_PW`| KRX 로그인 비밀번호 |
 
 ## 수집 데이터
 

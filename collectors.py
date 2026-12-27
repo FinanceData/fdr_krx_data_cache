@@ -15,7 +15,7 @@ import pandas as pd
 import requests
 
 from config import DATA_ROOT, REQUEST_DELAY
-from krx_auth import session
+from krx_session import session
 
 logger = logging.getLogger(__name__)
 
@@ -363,10 +363,6 @@ def collect_listing_desc(market: str = "KRX", target_date: date | str | None = N
 
 # ════════════════════════════════════════════════════════════════
 #  2. DataReader 계열 - 지수 (index/)
-#
-#  ※ FinanceDataReader는 내부적으로 bare requests.post()를 사용하므로
-#    우리의 로그인 세션 쿠키가 전달되지 않아 "LOGOUT" 에러가 발생합니다.
-#    따라서 동일 KRX API를 인증된 session 객체로 직접 호출합니다.
 # ════════════════════════════════════════════════════════════════
 
 # ── 지수 시세: KS11, KQ11, KS200 등 (KRX 일반 지수) ──

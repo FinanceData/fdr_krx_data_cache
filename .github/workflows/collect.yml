@@ -55,9 +55,6 @@ jobs:
 
       # ── 데이터 수집 ──
       - name: Run data collection
-        env:
-          KRX_ID: ${{ secrets.KRX_ID }}
-          KRX_PW: ${{ secrets.KRX_PW }}
         run: |
           ARGS=""
           if [ -n "${{ inputs.start_date }}" ]; then
