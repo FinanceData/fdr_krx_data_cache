@@ -11,7 +11,7 @@ GitHub Actions 또는 로컬에서 실행하여 KRX 데이터를 수집하고 CS
     python main.py --only kq-yearly   # KQ11 연도별 수집 (히스토리)
     python main.py --start 2026-12-16 --end 2026-12-18 --force  # 과거 파일 덮어쓰기
 
-날짜를 지정하지 않으면 오늘 데이터와 함께 직전 거래일의 시세를 확정값으로 다시 수집합니다.
+날짜를 지정하지 않으면 오늘 데이터와 함께 최근 거래일의 시세를 확정값으로 다시 수집합니다.
 """
 import argparse
 import logging
@@ -27,6 +27,7 @@ from config import (
     INDEX_SYMBOLS,
     KRX_INDEX_SYMBOLS,
     LISTING_MARKETS,
+    REFRESH_TRADE_DAYS,
     REQUEST_DELAY,
     SNAP_TICKERS,
     YEARLY_INDEX_SYMBOLS,
@@ -39,9 +40,17 @@ from collectors import (
     collect_listing_desc,
     collect_listing_marcap,
     collect_snap,
-    get_previous_trade_date,
+    get_recent_kospi_closes,
 )
-from storage import get_csv_path, normalize_sub_name, save_csv, save_csv_by_day, save_csv_by_year
+from krx_session import KrxAccessDenied
+from storage import (
+    get_csv_path,
+    is_final_listing,
+    normalize_sub_name,
+    save_csv,
+    save_csv_by_day,
+    save_csv_by_year,
+)
 
 # ── 로깅 설정 ──
 logging.basicConfig(
@@ -226,39 +235,71 @@ def collect_all_snaps(start_str: str, end_str: str | None = None, force: bool = 
     return success
 
 
-def refresh_previous_trade_date(only: str | None = None) -> bool:
-    """
-    직전 거래일의 시세를 확정값으로 다시 수집
+def is_final_day(day: date, kospi_close: float) -> bool:
+    """저장된 day의 시세가 빠짐없이 확정값인지 확인 (kospi_close: 확정된 KOSPI 종가)"""
+    listings = [get_csv_path("listing", normalize_sub_name(m), day) for m in FORCE_LISTING_MARKETS]
+    if not all(is_final_listing(path) for path in listings):
+        return False
 
-    당일 마지막 수집이 장중이거나 시간외 거래 중이었다면 잠정값이 남아 있으므로,
-    다음 실행에서 한 번 더 받아 덮어씁니다.
+    others = [get_csv_path("index", normalize_sub_name(s), day) for s in INDEX_SYMBOLS + KRX_INDEX_SYMBOLS]
+    others += [get_csv_path("snap", normalize_sub_name(t), day) for t in SNAP_TICKERS]
+    if not all(path.exists() and "Close" in (df := pd.read_csv(path)) and len(df) for path in others):
+        return False
+
+    # 장중에 받은 파일은 KOSPI 지수가 확정 종가와 다름
+    saved = pd.read_csv(get_csv_path("index", "ks11", day))["Close"].iloc[-1]
+    return abs(saved - kospi_close) < 0.005
+
+
+def refresh_recent_trade_dates(only: str | None = None) -> bool:
+    """
+    최근 거래일의 시세를 확정값으로 다시 수집
+
+    당일 마지막 수집이 장중이거나 시간외 거래 중이었다면 잠정값이 남아 있으므로
+    직전 거래일은 항상 다시 받습니다. 그 이전 거래일은 전체 수집일 때만 점검하여
+    시세가 비었거나 확정값이 아닌 날만 다시 받습니다.
     """
     today = date.today()
     try:
-        prev = get_previous_trade_date(today)
+        closes = get_recent_kospi_closes(today, REFRESH_TRADE_DAYS)
     except Exception as e:
-        logger.error("직전 거래일 조회 실패: %s", e, exc_info=True)
+        logger.error("최근 거래일 조회 실패: %s", e, exc_info=True)
         return False
-    if prev is None:
-        logger.error("직전 거래일을 찾을 수 없음")
+    if not closes:
+        logger.error("최근 거래일을 찾을 수 없음")
         return False
     time.sleep(REQUEST_DELAY)
 
-    logger.info("── 직전 거래일(%s) 재수집 시작 ──", prev.isoformat())
-    day = prev.isoformat()
+    prev, *earlier = closes
+    targets = [prev]
+    if only is None:
+        for d in earlier:
+            try:
+                final = is_final_day(d, closes[d])
+            except ValueError as e:  # 읽을 수 없는 CSV
+                logger.warning("저장된 시세 확인 실패 (%s): %s", d.isoformat(), e)
+                final = False
+            if not final:
+                targets.append(d)
+
     success = True
-    if only in (None, "listing"):
-        success = collect_all_listings(day, day, force=True) and success
-    if only in (None, "index"):
-        success = collect_all_indices(day, day, force=True) and success
-    if only in (None, "snap"):
-        success = collect_all_snaps(day, day, force=True) and success
+    for target in targets:
+        day = target.isoformat()
+        logger.info("── 최근 거래일(%s) 재수집 시작 ──", day)
+        if only in (None, "listing"):
+            success = collect_all_listings(day, day, force=True) and success
+        if only in (None, "index"):
+            success = collect_all_indices(day, day, force=True) and success
+        if only in (None, "snap"):
+            success = collect_all_snaps(day, day, force=True) and success
 
     # 해가 바뀐 직후에는 지난해 연도별 파일도 마지막 거래일까지 확정
-    if only is None and prev.year < today.year:
+    past_years = {d.year for d in targets if d.year < today.year}
+    if only is None and past_years:
+        year = max(past_years)
         for symbol in YEARLY_INDEX_SYMBOLS:
             try:
-                df = collect_index(symbol, f"{prev.year}-01-01", f"{prev.year}-12-31")
+                df = collect_index(symbol, f"{year}-01-01", f"{year}-12-31")
                 save_csv_by_year(df, "index", f"year_{normalize_sub_name(symbol)}", force=True)
                 time.sleep(REQUEST_DELAY)
             except Exception as e:
@@ -299,11 +340,11 @@ def main():
 
     all_success = True
 
-    # ── 직전 거래일 재수집 (날짜를 지정하지 않은 정기 실행에서만) ──
+    # ── 최근 거래일 재수집 (날짜를 지정하지 않은 정기 실행에서만) ──
     # 실패해도 오늘 데이터는 커밋되도록 종료 코드에는 반영하지 않음 (다음 실행에서 재시도)
     if not args.start and not args.end and args.only != "kq-yearly":
-        if not refresh_previous_trade_date(args.only):
-            logger.error("직전 거래일 재수집 중 일부 항목 실패 → 오늘 데이터 수집은 계속")
+        if not refresh_recent_trade_dates(args.only):
+            logger.error("최근 거래일 재수집 중 일부 항목 실패 → 오늘 데이터 수집은 계속")
 
     # ── 수집 실행 ──
     if args.only == "listing":
@@ -334,4 +375,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KrxAccessDenied as e:
+        logger.critical("%s → 요청을 더 보내지 않고 수집 중단", e)
+        sys.exit(1)

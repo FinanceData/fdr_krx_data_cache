@@ -43,6 +43,21 @@ def has_market_data(df: pd.DataFrame) -> bool:
     return "Marcap" not in df.columns or bool(df["Marcap"].notna().any())
 
 
+def is_final_listing(path: Path) -> bool:
+    """
+    전종목 시세 파일이 확정값인지 확인합니다.
+
+    시간외 거래 중에 받은 파일은 Close가 정규장 종가(시가총액 / 상장주식수)와 다릅니다.
+    """
+    if not path.exists():
+        return False
+    df = pd.read_csv(path, usecols=["Close", "Marcap", "Stocks"])
+    df = df.apply(pd.to_numeric, errors="coerce").dropna()
+    if df.empty:
+        return False
+    return bool(((df["Close"] - df["Marcap"] / df["Stocks"]).abs() < 0.5).all())
+
+
 def save_csv(
     df: pd.DataFrame, category: str, sub: str, dt: date | None = None, force: bool = False
 ) -> Path | None:

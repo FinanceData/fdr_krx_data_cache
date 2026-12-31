@@ -30,6 +30,9 @@ LISTING_MARKETS = ["KRX", "KOSDAQ", "KRX-DELISTING", "KRX-DESC"]
 # (KRX-DELISTING, KRX-DESC 는 현재 시점의 목록이 섞이므로 과거 파일을 덮어쓰지 않음)
 FORCE_LISTING_MARKETS = ["KRX", "KOSDAQ"]
 
+# 정기 실행에서 시세가 비었거나 확정값이 아닌지 점검할 최근 거래일 수
+REFRESH_TRADE_DAYS = 5
+
 # DataReader 지수 수집 대상
 INDEX_SYMBOLS = ["KS11", "KQ11", "KS200"]
 

@@ -449,12 +449,14 @@ def collect_index(symbol: str, start: str, end: str | None = None) -> pd.DataFra
     return df
 
 
-def get_previous_trade_date(today: date) -> date | None:
-    """today 직전의 거래일 (KOSPI 지수 시세가 있는 마지막 날짜)"""
-    start = today - timedelta(days=20)  # 명절 등 긴 연휴를 포함할 수 있는 기간
+def get_recent_kospi_closes(today: date, count: int) -> dict[date, float]:
+    """today 이전 최근 count 거래일의 KOSPI 종가 (최근 날짜부터)"""
+    start = today - timedelta(days=count * 2 + 20)  # 명절 등 긴 연휴를 포함할 수 있는 기간
     end = today - timedelta(days=1)
     df = collect_index("KS11", start.isoformat(), end.isoformat())
-    return None if df.empty else df.index.max().date()
+    if df.empty:
+        return {}
+    return {dt.date(): close for dt, close in df["Close"].tail(count).iloc[::-1].items()}
 
 
 # ── KRX-INDEX:XXXX 형식 지수 시세 ──
